@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>多边形内角和工具</title>
+    <style>
+        * {margin:0;padding:0;box-sizing:border-box;font-family:微软雅黑,sans-serif;}
+        body {display:flex;height:100vh;background:#f5f7fa;}
+        .left-panel {
+            width:280px;background:#fff;border-right:1px solid #d1d8e0;
+            padding:28px 20px;box-shadow:2px 0 8px rgba(0,0,0,0.05);
+        }
+        .step-section {margin-bottom:32px;}
+        .step-title {
+            font-size:17px;font-weight:bold;color:#2d3436;margin-bottom:16px;
+            padding-left:8px;border-left:5px solid #3498db;
+        }
+        .control-row {margin:10px 0;}
+        label {display:block;font-size:14px;color:#636e72;margin-bottom:8px;}
+        .number-adjuster {display:flex;align-items:center;gap:10px;}
+        .adjust-btn {
+            width:50px;height:44px;font-size:22px;border:none;border-radius:10px;
+            background:#3498db;color:#fff;cursor:pointer;transition:0.2s;
+        }
+        .adjust-btn:hover {background:#2980b9;}
+        #sideCountDisplay {
+            flex:1;height:44px;display:flex;align-items:center;justify-content:center;
+            font-size:18px;font-weight:bold;border:1px solid #b2bec3;border-radius:10px;background:#fafafa;color:#2d3436;
+        }
+        .btn {
+            width:100%;height:46px;font-size:15px;font-weight:bold;border:none;border-radius:10px;
+            cursor:pointer;transition:0.2s;margin:6px 0;
+        }
+        .btn-primary {background:#3498db;color:#fff;}
+        .btn-primary:hover {background:#2980b9;}
+        .btn-success {background:#2ecc71;color:#fff;}
+        .btn-success:hover {background:#27ae60;}
+        .info-box {
+            margin-top:22px;padding:14px 16px;background:#e3f2fd;border-radius:10px;
+            font-size:14px;color:#1976d2;border:1px solid #bbdefb;
+        }
+        .info-box strong {color:#d32f2f;}
+        .right-panel {flex:1;position:relative;background:#f0f3f5;}
+        #canvas {width:100%;height:100%;cursor:default;}
+        .formula-display {
+            position:absolute;top:22px;left:50%;transform:translateX(-50%);background:#fff;
+            padding:12px 24px;border-radius:12px;box-shadow:0 3px 10px rgba(0,0,0,0.1);
+            font-size:20px;font-weight:bold;color:#e74c3c;white-space:nowrap;
+        }
+    </style>
+</head>
+<body>
+    <div class="left-panel">
+        <div class="step-section">
+            <div class="step-title">第一步：创建多边形</div>
+            <div class="control-row">
+                <label>选择多边形边数（3-20）</label>
+                <div class="number-adjuster">
+                    <button class="adjust-btn" id="minusBtn">-</button>
+                    <div id="sideCountDisplay">4</div>
+                    <button class="adjust-btn" id="plusBtn">+</button>
+                </div>
+            </div>
+            <div class="control-row">
+                <button class="btn btn-primary" id="generateBtn">生成多边形</button>
+            </div>
+        </div>
+        <div class="step-section">
+            <div class="step-title">第二步：验证内角之和</div>
+            <div class="control-row">
+                <button class="btn btn-success" id="calcSumBtn">验证内角和</button>
+            </div>
+            <div class="info-box" id="sumResultBox">当前四边形内角和：<strong>360°</strong></div>
+        </div>
+    </div>
+    <div class="right-panel">
+        <div class="formula-display" id="formulaText">内角和：90°+90°+90°+90°=360°</div>
+        <canvas id="canvas"></canvas>
+    </div>
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const minusBtn = document.getElementById('minusBtn');
+        const plusBtn = document.getElementById('plusBtn');
+        const sideCountDisplay = document.getElementById('sideCountDisplay');
+        const generateBtn = document.getElementById('generateBtn');
+        const formulaText = document.getElementById('formulaText');
+        const sumResultBox = document.getElementById('sumResultBox');
+        const calcSumBtn = document.getElementById('calcSumBtn');
+
+        const numToHan = ["三","四","五","六","七","八","九","十","十一","十二","十三","十四","十五","十六","十七","十八","十九","二十"];
+        let sides = 4;
+        const minSides = 3;
+        const maxSides = 20;
+        let points = [];
+        let dragIndex = -1;
+        let canvasWidth, canvasHeight;
+        const arcRadius = 28;
+
+        const angleColors = [
+            {fill:'rgba(231,76,60,0.25)',stroke:'#e74c3c'},
+            {fill:'rgba(243,156,18,0.25)',stroke:'#f39c12'},
+            {fill:'rgba(46,204,113,0.25)',stroke:'#2ecc71'},
+            {fill:'rgba(52,152,219,0.25)',stroke:'#3498db'},
+            {fill:'rgba(155,89,182,0.25)',stroke:'#9b59b6'},
+            {fill:'rgba(26,188,156,0.25)',stroke:'#1abc9c'},
+            {fill:'rgba(230,126,34,0.25)',stroke:'#e67e22'},
+            {fill:'rgba(52,73,94,0.25)',stroke:'#34495e'}
+        ];
+
+        function updateDisplay(){
+            sideCountDisplay.innerText = sides;
+            sumResultBox.innerHTML = `当前${numToHan[sides-3]}边形内角和：<strong>${(sides-2)*180}°</strong>`;
+        }
+
+        minusBtn.addEventListener('click',()=>{
+            if(sides>minSides){sides--;updateDisplay();render();}
+        });
+        plusBtn.addEventListener('click',()=>{
+            if(sides<maxSides){sides++;updateDisplay();render();}
+        });
+
+        function resizeCanvas(){
+            canvasWidth=canvas.clientWidth; canvasHeight=canvas.clientHeight;
+            canvas.width=canvasWidth; canvas.height=canvasHeight; initPolygon();
+        }
+        window.addEventListener('resize',resizeCanvas);
+
+        function initPolygon(){
+            const cx=canvasWidth/2; const cy=canvasHeight/2;
+            const r=Math.min(canvasWidth,canvasHeight)*0.32;
+            points=[];
+            if(sides===4){
+                points=[
+                    {x:cx-r,y:cy-r},{x:cx+r,y:cy-r},
+                    {x:cx+r,y:cy+r},{x:cx-r,y:cy+r}
+                ];
+            }else{
+                for(let i=0;i<sides;i++){
+                    let ang=Math.PI*2/sides*i - Math.PI/2;
+                    points.push({x:cx+r*Math.cos(ang),y:cy+r*Math.sin(ang)});
+                }
+            }
+            updateDisplay(); render();
+        }
+
+        function getInnerAngle(pts,i){
+            const len=pts.length;
+            const prev=pts[(i-1+len)%len];
+            const cur=pts[i];
+            const next=pts[(i+1)%len];
+            let v1x=prev.x-cur.x,v1y=prev.y-cur.y;
+            let v2x=next.x-cur.x,v2y=next.y-cur.y;
+            let dot=v1x*v2x+v1y*v2y;
+            let m1=Math.hypot(v1x,v1y);
+            let m2=Math.hypot(v2x,v2y);
+            let cosA=Math.max(-1,Math.min(1,dot/(m1*m2)));
+            return Math.round(Math.acos(cosA)*180/Math.PI);
+        }
+
+        function drawArcFill(pts,i,col){
+            const len=pts.length;
+            const prev=pts[(i-1+len)%len];
+            const cur=pts[i];
+            const next=pts[(i+1)%len];
+
+            let v1x=prev.x-cur.x,v1y=prev.y-cur.y;
+            let v2x=next.x-cur.x,v2y=next.y-cur.y;
+            let a1=Math.atan2(v1y,v1x);
+            let a2=Math.atan2(v2y,v2x);
+
+            if(Math.abs(a2-a1)>Math.PI){a1+=Math.PI*2;}
+            if(a2<a1)[a1,a2]=[a2,a1];
+
+            // 先画扇形
+            ctx.beginPath();
+            ctx.moveTo(cur.x,cur.y);
+            ctx.arc(cur.x,cur.y,arcRadius,a1,a2);
+            ctx.closePath();
+            ctx.fillStyle=col.fill;
+            ctx.fill();
+
+            // 画弧线
+            ctx.beginPath();
+            ctx.arc(cur.x,cur.y,arcRadius,a1,a2);
+            ctx.strokeStyle=col.stroke;
+            ctx.lineWidth=2;
+            ctx.stroke();
+
+            // ✅ 角标远离顶点和弧线
+            let midAng = (a1 + a2) / 2;
+            let textDist = arcRadius + 18; // 向外偏移，远离弧线
+            let tx = cur.x + Math.cos(midAng) * textDist;
+            let ty = cur.y + Math.sin(midAng) * textDist;
+            ctx.fillStyle="#000";
+            ctx.font="bold 16px Arial";
+            ctx.textAlign="center";
+            ctx.fillText(`∠${i+1}`, tx, ty+5);
+        }
+
+        function render(){
+            ctx.clearRect(0,0,canvasWidth,canvasHeight);
+            let allAngles=[];
+
+            ctx.beginPath();
+            ctx.moveTo(points[0].x,points[0].y);
+            points.forEach(p=>ctx.lineTo(p.x,p.y));
+            ctx.closePath();
+            ctx.fillStyle="rgba(80,160,80,0.18)";
+            ctx.fill();
+            ctx.strokeStyle="#238c23";
+            ctx.lineWidth=3;
+            ctx.stroke();
+
+            points.forEach((p,i)=>{
+                let ang=getInnerAngle(points,i);
+                allAngles.push(ang);
+                let c=angleColors[i%angleColors.length];
+                drawArcFill(points,i,c);
+
+                ctx.beginPath();
+                ctx.arc(p.x,p.y,9,0,Math.PI*2);
+                ctx.fillStyle=c.stroke;
+                ctx.fill();
+            });
+
+            let total=(sides-2)*180;
+            formulaText.textContent=`内角和：${allAngles.join('°+')}°=${total}°`;
+            ctx.textAlign="left";
+        }
+
+        canvas.addEventListener('mousedown',e=>{
+            let rect=canvas.getBoundingClientRect();
+            let mx=e.clientX-rect.left;
+            let my=e.clientY-rect.top;
+            dragIndex=-1;
+            points.forEach((p,i)=>{
+                if(Math.hypot(p.x-mx,p.y-my)<14) dragIndex=i;
+            });
+        });
+
+        canvas.addEventListener('mousemove',e=>{
+            if(dragIndex===-1)return;
+            let rect=canvas.getBoundingClientRect();
+            points[dragIndex].x=e.clientX-rect.left;
+            points[dragIndex].y=e.clientY-rect.top;
+            render();
+        });
+
+        canvas.addEventListener('mouseup',()=>dragIndex=-1);
+        generateBtn.addEventListener('click',initPolygon);
+        calcSumBtn.addEventListener('click',render);
+        resizeCanvas();
+    </script>
+</body>
+</html>
